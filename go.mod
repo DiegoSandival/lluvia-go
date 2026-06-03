@@ -1,4 +1,4 @@
-module github.com/example/lluvia
+module github.com/DiegoSandival/lluvia
 
 go 1.25.0
 

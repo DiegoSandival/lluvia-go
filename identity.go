@@ -69,7 +69,7 @@ func Verify(toSign []byte, signature []byte, nodePubKey ed25519.PublicKey) (bool
 
 // DeriveIdentityKey lee los bytes crudos del client.key de tu P2P
 // y deriva una clave Ed25519 exclusiva para la capa de identidad.
-func DeriveIdentityKey(p2pKeyBytes []byte) ed25519.PrivateKey {
+func DeriveIdentityKey(p2pKeyBytes []byte) (ed25519.PrivateKey, ed25519.PublicKey, error) {
 	// 1. Usamos Blake2b para triturar la llave P2P original
 	// Le añadimos un "Domain Separator" (un texto único) al final.
 	// Si alguna vez necesitas derivar OTRA llave para otra cosa, solo cambias este texto.
@@ -81,7 +81,10 @@ func DeriveIdentityKey(p2pKeyBytes []byte) ed25519.PrivateKey {
 	// 3. Generamos el par de llaves Ed25519 a partir de esta nueva semilla
 	// NewKeyFromSeed(seed) genera la clave privada de 64 bytes
 	// (los primeros 32 son el seed, los últimos 32 son la publica).
-	return ed25519.NewKeyFromSeed(seedHash[:])
+	nodePriv := ed25519.NewKeyFromSeed(seedHash[:])
+	nodePub := nodePriv.Public().(ed25519.PublicKey)
+
+	return nodePriv, nodePub, nil
 }
 
 // VerifyUser comprueba que el usuario realmente firmó el payload.
@@ -102,7 +105,7 @@ func VerifyUser(toSign []byte, userSignature []byte) (bool, error) {
 
 // IsTicketFresh revisa el timestamp incrustado en el payload para asegurar
 // que el ticket no sea viejo o robado (ej. máximo 30 segundos de antigüedad).
-func IsTicketFresh(toSign []byte, maxAgeSeconds int64) bool {
+func IsTicketFresh(toSign []byte, maxAgeSeconds int) bool {
 	if len(toSign) != PayloadSize {
 		return false
 	}
@@ -111,11 +114,24 @@ func IsTicketFresh(toSign []byte, maxAgeSeconds int64) bool {
 	tsUint := binary.BigEndian.Uint64(toSign[0:8])
 	ticketTime := int64(tsUint)
 	currentTime := time.Now().Unix()
+	maxAge := int64(maxAgeSeconds)
 
 	// Si el ticket viene del futuro (des-sincronización de reloj) o es más viejo que maxAgeSeconds
-	if currentTime < ticketTime-5 || currentTime-ticketTime > maxAgeSeconds {
+	if currentTime < ticketTime-5 || currentTime-ticketTime > maxAge {
 		return false
 	}
 
 	return true
+}
+
+func CreateKeyPairs() (ed25519.PublicKey, ed25519.PrivateKey, error) {
+	userPub, userPriv, err := ed25519.GenerateKey(rand.Reader)
+	if err != nil {
+		return nil, nil, errors.New("generate user key: " + err.Error())
+	}
+	return userPub, userPriv, nil
+}
+
+func Sign(toSign []byte, userPriv ed25519.PrivateKey) []byte {
+	return ed25519.Sign(userPriv, toSign)
 }
